@@ -1,0 +1,845 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>JSON格式化工具</title>
+<!-- 纯离线版本：不引用任何外部 CSS/JS/字体 -->
+<style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; }
+    body { background: #f9fafb; color: #1f2937; font-family: "Microsoft YaHei", "PingFang SC", sans-serif; font-size: 14px; display: flex; flex-direction: column; }
+    .mono { font-family: Consolas, Monaco, "Courier New", monospace; }
+
+    /* 顶部工具栏 */
+    .topbar { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 16px; background: #fff; border-bottom: 1px solid #e5e7eb; box-shadow: 0 1px 2px rgba(0,0,0,.04); overflow-x: auto; white-space: nowrap; }
+    .topbar h1 { display: flex; align-items: center; gap: 8px; font-size: 16px; margin: 0 8px 0 0; color: #1e293b; }
+    .topbar h1 .logo { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 6px; background: #3b82f6; color: #fff; font: bold 13px Consolas, monospace; }
+    .topbar .grow { flex: 1; }
+
+    /* 按钮：默认白底细边框，主按钮蓝色，绿色用于复制 */
+    .btn { height: 30px; padding: 0 12px; font-size: 13px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; cursor: pointer; transition: background .15s, border-color .15s, color .15s; white-space: nowrap; }
+    .btn:hover { background: #f3f4f6; border-color: #9ca3af; color: #111827; }
+    .btn.primary { background: #3b82f6; border-color: #3b82f6; color: #fff; font-weight: 600; }
+    .btn.primary:hover { background: #2563eb; border-color: #2563eb; }
+    .btn.green { background: #10b981; border-color: #10b981; color: #fff; }
+    .btn.green:hover { background: #059669; border-color: #059669; }
+    .btn.ghost { border-color: transparent; background: transparent; }
+    .btn.ghost:hover, .btn.ghost.active { background: #eff6ff; color: #2563eb; border-color: transparent; }
+    /* 相连的按钮组 */
+    .btn-group { display: inline-flex; }
+    .btn-group .btn { border-radius: 0; margin-left: -1px; }
+    .btn-group .btn:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+    .btn-group .btn:last-child { border-radius: 0 6px 6px 0; }
+    .btn-group .btn:hover { position: relative; z-index: 1; }
+    .card-head .btn { height: 26px; padding: 0 10px; font-size: 12px; }
+    .status .btn { height: 20px; padding: 0 8px; font-size: 12px; border-radius: 4px; }
+
+    select { height: 28px; font-size: 13px; padding: 0 6px; border: 1px solid #d1d5db; border-radius: 6px; background: #fff; color: #374151; }
+    label.opt { font-size: 13px; color: #374151; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+
+    /* 设置面板 */
+    .panel { position: fixed; right: 16px; top: 58px; width: 300px; background: #fff; border: 1px solid #e5e7eb; border-radius: 10px; box-shadow: 0 10px 25px rgba(0,0,0,.12); padding: 6px 0; display: none; z-index: 10; }
+    .panel.show { display: block; }
+    .panel .group { padding: 8px 16px; }
+    .panel .group + .group { border-top: 1px solid #f3f4f6; }
+    .panel .group-title { font-size: 12px; color: #9ca3af; margin-bottom: 4px; }
+    .panel .row { display: flex; align-items: center; justify-content: space-between; height: 32px; font-size: 13px; color: #374151; }
+    .panel .row input[type=checkbox] { width: 16px; height: 16px; cursor: pointer; accent-color: #3b82f6; }
+    .panel label.row { cursor: pointer; }
+
+    /* 左右两栏 */
+    .main { flex: 1; display: flex; padding: 12px 16px; min-height: 0; }
+    .main.vertical { flex-direction: column; }
+    .card { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.1); overflow: hidden; }
+    /* 可拖动分隔条 */
+    .splitter { flex: 0 0 12px; cursor: col-resize; display: flex; align-items: center; justify-content: center; user-select: none; }
+    .splitter::after { content: ""; width: 4px; height: 40px; border-radius: 2px; background: #d1d5db; }
+    .splitter:hover::after, .splitter.drag::after { background: #3b82f6; }
+    .main.vertical .splitter { cursor: row-resize; }
+    .main.vertical .splitter::after { width: 40px; height: 4px; }
+    body.dragging-split { cursor: col-resize; user-select: none; }
+    body.dragging-split.v { cursor: row-resize; }
+    .card-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: #f3f4f6; border-bottom: 1px solid #e5e7eb; }
+    .card-head h2 { font-size: 14px; margin: 0; color: #374151; }
+    .card-head .grow { flex: 1; }
+    .card-head .info { font-size: 12px; color: #6b7280; }
+
+    /* 输入区：行号 + 文本框 + 错误行高亮 */
+    .editor { flex: 1; display: flex; position: relative; min-height: 0; }
+    .gutter { margin: 0; padding: 10px 8px 10px 4px; width: 56px; text-align: right; color: #9ca3af; background: #f9fafb; border-right: 1px solid #eee; font: 13px/20px Consolas, Monaco, "Courier New", monospace; overflow: hidden; white-space: pre; user-select: none; }
+    #jsonInput { flex: 1; margin: 0; padding: 10px 12px; border: none; outline: none; resize: none; font: 13px/20px Consolas, Monaco, "Courier New", monospace; white-space: pre; overflow: auto; tab-size: 4; background: transparent; position: relative; z-index: 1; }
+    .err-line { position: absolute; left: 56px; right: 0; height: 20px; background: rgba(239,68,68,.15); border-left: 3px solid #ef4444; display: none; pointer-events: none; z-index: 0; }
+    .drop-tip { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(59,130,246,.08); border: 2px dashed #3b82f6; color: #3b82f6; font-size: 18px; pointer-events: none; z-index: 2; }
+    .editor.dragging .drop-tip { display: flex; }
+
+    .msg { display: none; margin: 0; padding: 8px 12px; font: 13px/1.6 Consolas, "Microsoft YaHei", monospace; white-space: pre-wrap; word-break: break-all; border-top: 1px solid; }
+    .msg.err { display: block; background: #fef2f2; color: #dc2626; border-color: #fee2e2; }
+    .msg.ok { display: block; background: #ecfdf5; color: #047857; border-color: #d1fae5; }
+
+    /* 输出区：可折叠高亮树 / 纯文本 */
+    #jsonOutput { flex: 1; overflow: auto; padding: 10px 14px; background: #f9fafb; font: 13px/21px Consolas, Monaco, "Courier New", monospace; white-space: pre-wrap; word-break: break-all; }
+    #textOutput { flex: 1; display: none; margin: 0; padding: 10px 14px; border: none; outline: none; resize: none; background: #f9fafb; font: 13px/20px Consolas, Monaco, "Courier New", monospace; white-space: pre; overflow: auto; tab-size: 4; }
+    .placeholder { color: #9ca3af; font-style: italic; }
+    .json-key { color: #0000ff; cursor: pointer; }
+    .json-key:hover { text-decoration: underline; }
+    .json-string { color: #008000; }
+    .json-number { color: #800000; }
+    .json-boolean { color: #800080; }
+    .json-null { color: #ff0000; }
+    .json-bracket { color: #777; }
+    .json-toggle { cursor: pointer; user-select: none; display: inline-block; width: 16px; margin-left: -18px; text-align: center; color: #3b82f6; border-radius: 3px; }
+    .json-toggle:hover { background: rgba(59,130,246,.12); }
+    .node .ch { margin-left: 2em; }
+    .node > .sum { display: none; color: #9ca3af; cursor: pointer; }
+    .node.collapsed > .ch, .node.collapsed > .close { display: none; }
+    .node.collapsed > .sum { display: inline; }
+    .item { padding-left: 18px; margin-left: -18px; }
+    .item:hover { background: rgba(59,130,246,.06); }
+    .root { padding-left: 18px; }
+    /* 视图选项：关闭着色、显示类型、显示数组索引 */
+    #jsonOutput.nocolor .json-key, #jsonOutput.nocolor .json-string, #jsonOutput.nocolor .json-number,
+    #jsonOutput.nocolor .json-boolean, #jsonOutput.nocolor .json-null { color: #1f2937; }
+    .t-badge, .idx { display: none; font-size: 11px; line-height: 15px; padding: 0 5px; margin-right: 4px; border-radius: 3px; color: #fff; font-weight: bold; vertical-align: 1px; }
+    #jsonOutput.show-type .t-badge, #jsonOutput.show-index .idx { display: inline-block; }
+    .idx { background: #9ca3af; min-width: 18px; text-align: center; }
+    .t-badge.object { background: #729fcf; } .t-badge.array { background: #a40000; }
+    .t-badge.string { background: #4e9a06; } .t-badge.number { background: #ad7fa8; }
+    .t-badge.boolean { background: #c4a000; } .t-badge.null { background: #babdb6; }
+
+    .status { padding: 5px 16px; font-size: 12px; color: #6b7280; background: #fff; border-top: 1px solid #e5e7eb; display: flex; gap: 20px; }
+    .status .path { flex: 1; font-family: Consolas, monospace; color: #374151; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* 使用说明弹层 */
+    .help { position: fixed; right: 16px; top: 58px; width: 420px; background: #fff; border-radius: 8px; box-shadow: 0 10px 25px rgba(0,0,0,.15); padding: 14px 18px; display: none; z-index: 10; font-size: 13px; line-height: 1.8; color: #4b5563; }
+    .help.show { display: block; }
+    .help h3 { margin: 0 0 6px; font-size: 14px; color: #1f2937; }
+    .help ul { margin: 0; padding-left: 18px; }
+    .help kbd { background: #f3f4f6; border: 1px solid #d1d5db; border-radius: 3px; padding: 0 4px; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <h1><span class="logo">{ }</span>JSON格式化工具</h1>
+    <button class="btn primary" id="formatBtn" title="快捷键 Ctrl+Enter，或双击输入框">格式化校验</button>
+    <div class="btn-group">
+        <button class="btn" id="compactBtn" title="去掉所有空白，压成一行">压缩</button>
+        <button class="btn" id="escapeBtn" title="把 JSON 变成可放进字符串里的转义文本">转义</button>
+        <button class="btn" id="unescapeBtn" title="把 {\&quot;a\&quot;:1} 这类转义文本还原">去转义</button>
+        <button class="btn" id="u2cBtn" title="把 \uXXXX 转成中文">Unicode→中文</button>
+        <button class="btn" id="c2uBtn" title="把中文转成 \uXXXX">中文→Unicode</button>
+    </div>
+    <span class="grow"></span>
+    <button class="btn ghost" id="openBtn">打开文件</button>
+    <button class="btn ghost" id="saveBtn">保存结果</button>
+    <button class="btn ghost" id="settingBtn">⚙ 设置</button>
+    <button class="btn ghost" id="helpBtn">? 说明</button>
+    <input type="file" id="fileInput" style="display:none">
+</div>
+
+<div class="panel" id="settingPanel">
+    <div class="group">
+        <div class="group-title">格式化</div>
+        <div class="row">缩进
+            <select id="optIndent">
+                <option value="2">2 空格</option>
+                <option value="4" selected>4 空格</option>
+                <option value="tab">Tab</option>
+            </select>
+        </div>
+        <label class="row">键名排序<input type="checkbox" id="optSort"></label>
+        <label class="row">粘贴后自动格式化<input type="checkbox" id="optAutoFormat" checked></label>
+    </div>
+    <div class="group">
+        <div class="group-title">显示</div>
+        <div class="row">布局
+            <select id="optLayout">
+                <option value="h">左右</option>
+                <option value="v">上下</option>
+            </select>
+        </div>
+        <label class="row">语法着色<input type="checkbox" id="optColor" checked></label>
+        <label class="row">显示类型<input type="checkbox" id="optType"></label>
+        <label class="row">显示数组索引<input type="checkbox" id="optIndex"></label>
+    </div>
+</div>
+
+<div class="help" id="help">
+    <h3>使用说明</h3>
+    <ul>
+        <li>左侧粘贴 JSON，点「格式化校验」、按 <kbd>Ctrl</kbd>+<kbd>Enter</kbd> 或<b>双击输入框</b>即可格式化；默认粘贴后自动格式化</li>
+        <li>格式错误时会提示<b>第几行第几列</b>、错误原因，并在左侧标红该行</li>
+        <li>右侧点 <b>⊖ / ⊕</b> 或折叠后的 <b>…N项</b> 可展开/折叠；「展开层级」可一次展开到指定层</li>
+        <li>点右侧任意键名，底部显示该节点路径（如 <span class="mono">$.data[0].id</span>），点「复制路径」可复制</li>
+        <li>超过 16 位的大整数（如设备 ID）原样保留，不会丢精度；重复键名也会原样保留</li>
+        <li>「去转义」可还原日志里 <span class="mono">{\"a\":1}</span> 这类文本，结果是 JSON 时自动格式化</li>
+        <li>支持把文件直接拖进左侧输入框，自动识别 UTF-8 / GBK 编码</li>
+        <li>缩进、键名排序、布局、着色等选项在右上角「⚙ 设置」里</li>
+        <li>布局可切换左右 / 上下；拖动中间的分隔条调整大小，双击分隔条恢复各占一半</li>
+        <li>「显示类型」在每个值前标出 object / array / string 等类型，「显示数组索引」标出数组下标</li>
+        <li>所有选项会自动记住，下次打开保持不变（只保存选项，不保存 JSON 内容）</li>
+        <li>完全本地运行，不联网、不上传任何数据</li>
+    </ul>
+</div>
+
+<div class="main" id="main">
+    <div class="card" id="inCard">
+        <div class="card-head">
+            <h2>输入JSON</h2>
+            <span class="grow"></span>
+            <span class="info" id="cursorPos">行 1，列 1</span>
+            <button class="btn" id="clearInput">清空</button>
+        </div>
+        <div class="editor" id="inEditor">
+            <pre class="gutter" id="gutter">1</pre>
+            <div class="err-line" id="errLine"></div>
+            <textarea id="jsonInput" spellcheck="false" wrap="off" placeholder='请输入JSON字符串，例如: {"name":"测试","value":123}&#10;也可以把文件拖到这里'></textarea>
+            <div class="drop-tip">松开鼠标载入文件</div>
+        </div>
+        <pre class="msg" id="msg"></pre>
+    </div>
+
+    <div class="splitter" id="splitter" title="拖动调整大小，双击恢复一半"></div>
+
+    <div class="card">
+        <div class="card-head">
+            <h2>格式化结果</h2>
+            <label class="opt" style="margin-left:8px">展开层级
+                <select id="optLevel">
+                    <option value="999">全部</option>
+                    <option value="1">1 层</option>
+                    <option value="2">2 层</option>
+                    <option value="3">3 层</option>
+                    <option value="4">4 层</option>
+                </select>
+            </label>
+            <span class="grow"></span>
+            <button class="btn" id="expandAll">全部展开</button>
+            <button class="btn" id="collapseAll">全部折叠</button>
+            <button class="btn" id="viewBtn">纯文本</button>
+            <button class="btn" id="toInputBtn" title="把右侧结果放回左侧输入框">回填</button>
+            <button class="btn green" id="copyOutput">复制</button>
+        </div>
+        <div id="jsonOutput"><div class="placeholder">格式化后的JSON将显示在这里...</div></div>
+        <textarea id="textOutput" spellcheck="false" wrap="off" readonly></textarea>
+    </div>
+</div>
+
+<div class="status">
+    <span class="path" id="pathInfo">点击右侧键名可查看节点路径</span>
+    <button class="btn" id="copyPathBtn">复制路径</button>
+    <span id="statInfo"></span>
+</div>
+
+<script>
+'use strict';
+
+/* ================= 解析器 =================
+ * 自己实现而不用 JSON.parse，原因：
+ * 1. 能给出准确的行、列和中文错误原因；
+ * 2. 数字保留原文，超过 16 位的整数不会丢精度；
+ * 3. 保留重复键名和键的原始顺序。
+ * 节点结构：{t:'o',e:[[key,node]]} {t:'a',v:[node]} {t:'s',v} {t:'n',raw} {t:'b',v} {t:'z'}
+ */
+function parseJson(text) {
+    let i = 0;
+    const n = text.length;
+    const numRe = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+    const escMap = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+    function fail(msg) { throw { pos: i, msg: msg }; }
+    function desc(c) {
+        if (c === undefined) return '文本结尾';
+        if (c === '\n' || c === '\r') return '换行';
+        if (c === '\uFF0C') return "中文逗号 '，'";
+        if (c === '\uFF1A') return "中文冒号 '：'";
+        if (c === '\u201C' || c === '\u201D') return "中文引号 '" + c + "'";
+        return "'" + c + "'";
+    }
+    function ws() {
+        while (i < n) {
+            const c = text.charCodeAt(i);
+            if (c === 32 || c === 9 || c === 10 || c === 13) i++;
+            else if (text.startsWith('//', i) || text.startsWith('/*', i)) fail('JSON 不支持注释');
+            else break;
+        }
+    }
+    function value() {
+        ws();
+        const c = text[i];
+        if (c === '{') return obj();
+        if (c === '[') return arr();
+        if (c === '"') return { t: 's', v: str() };
+        if (c === '-' || (c >= '0' && c <= '9')) return num();
+        if (text.startsWith('true', i)) { i += 4; return { t: 'b', v: true }; }
+        if (text.startsWith('false', i)) { i += 5; return { t: 'b', v: false }; }
+        if (text.startsWith('null', i)) { i += 4; return { t: 'z' }; }
+        if (c === "'") fail('字符串必须用双引号，不能用单引号');
+        if (i >= n) fail('意外结束，此处缺少值');
+        if (/[A-Za-z_]/.test(c)) fail('此处应为值。如果是字符串，需要用双引号包起来；布尔和空值只能写 true / false / null（小写）');
+        fail('此处应为值（对象、数组、字符串、数字、true、false、null），实际为 ' + desc(c));
+    }
+    function obj() {
+        i++;
+        const e = [];
+        ws();
+        if (text[i] === '}') { i++; return { t: 'o', e: e }; }
+        for (;;) {
+            ws();
+            if (text[i] !== '"') {
+                if (text[i] === '}') fail('对象末尾多了一个逗号');
+                if (text[i] === "'") fail('键名必须用双引号，不能用单引号');
+                if (i >= n) fail('意外结束，缺少右花括号 }');
+                fail('此处应为用双引号包裹的键名，实际为 ' + desc(text[i]));
+            }
+            const key = str();
+            ws();
+            if (text[i] !== ':') fail('键名 "' + key + '" 后面缺少冒号 :，实际为 ' + desc(text[i]));
+            i++;
+            e.push([key, value()]);
+            ws();
+            if (text[i] === ',') { i++; continue; }
+            if (text[i] === '}') { i++; return { t: 'o', e: e }; }
+            if (i >= n) fail('意外结束，缺少右花括号 }');
+            fail("此处应为逗号 , 或右花括号 }，实际为 " + desc(text[i]) + '。通常是上一项末尾漏了逗号');
+        }
+    }
+    function arr() {
+        i++;
+        const v = [];
+        ws();
+        if (text[i] === ']') { i++; return { t: 'a', v: v }; }
+        for (;;) {
+            ws();
+            if (text[i] === ']') fail('数组末尾多了一个逗号');
+            v.push(value());
+            ws();
+            if (text[i] === ',') { i++; continue; }
+            if (text[i] === ']') { i++; return { t: 'a', v: v }; }
+            if (i >= n) fail('意外结束，缺少右方括号 ]');
+            fail("此处应为逗号 , 或右方括号 ]，实际为 " + desc(text[i]) + '。通常是上一项末尾漏了逗号');
+        }
+    }
+    function str() {
+        const start = i;
+        i++;
+        let out = '';
+        let seg = i;
+        for (;;) {
+            if (i >= n) { i = start; fail('字符串缺少结束的双引号'); }
+            const c = text.charCodeAt(i);
+            if (c === 34) { out += text.slice(seg, i); i++; return out; }
+            if (c === 92) {
+                out += text.slice(seg, i);
+                const e = text[i + 1];
+                if (e in escMap) { out += escMap[e]; i += 2; }
+                else if (e === 'u') {
+                    const hex = text.substr(i + 2, 4);
+                    if (!/^[0-9a-fA-F]{4}$/.test(hex)) fail('\\u 后面必须跟 4 位十六进制数');
+                    out += String.fromCharCode(parseInt(hex, 16));
+                    i += 6;
+                } else fail('非法转义符 \\' + (e || '') + '。如果是 Windows 路径，反斜杠要写成 \\\\');
+                seg = i;
+                continue;
+            }
+            if (c < 0x20) fail('字符串里不能直接换行或包含控制字符，换行要写成 \\n');
+            i++;
+        }
+    }
+    function num() {
+        numRe.lastIndex = i;
+        const m = numRe.exec(text);
+        if (!m) fail('数字格式错误');
+        const raw = m[0];
+        const next = text[i + raw.length];
+        if (next !== undefined && /[0-9.eE+\-xX]/.test(next)) fail('数字格式错误（JSON 不允许前导 0、十六进制、多个小数点等写法）');
+        i += raw.length;
+        return { t: 'n', raw: raw };
+    }
+
+    if (text.charCodeAt(0) === 0xFEFF) i = 1;   // 跳过 BOM
+    ws();
+    if (i >= n) fail('输入为空');
+    const root = value();
+    ws();
+    if (i < n) fail('JSON 已经结束，后面还有多余内容 ' + desc(text[i]));
+    return root;
+}
+
+/* ================= 文本序列化 ================= */
+function quote(s, ascii) {
+    let r = JSON.stringify(s);
+    if (ascii) r = r.replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    return r;
+}
+function sortedEntries(node) {
+    if (!opt.sort) return node.e;
+    return node.e.slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
+function serialize(root, indent, ascii) {
+    const parts = [];
+    const pretty = indent !== '';
+    (function w(node, level) {
+        switch (node.t) {
+            case 's': parts.push(quote(node.v, ascii)); return;
+            case 'n': parts.push(node.raw); return;
+            case 'b': parts.push(node.v ? 'true' : 'false'); return;
+            case 'z': parts.push('null'); return;
+        }
+        const isObj = node.t === 'o';
+        const items = isObj ? sortedEntries(node) : node.v;
+        if (!items.length) { parts.push(isObj ? '{}' : '[]'); return; }
+        parts.push(isObj ? '{' : '[');
+        const pad = pretty ? '\n' + indent.repeat(level + 1) : '';
+        items.forEach((it, k) => {
+            if (k) parts.push(',');
+            parts.push(pad);
+            if (isObj) { parts.push(quote(it[0], ascii), pretty ? ': ' : ':'); w(it[1], level + 1); }
+            else w(it, level + 1);
+        });
+        parts.push(pretty ? '\n' + indent.repeat(level) : '', isObj ? '}' : ']');
+    })(root, 0);
+    return parts.join('');
+}
+
+/* ================= 可折叠高亮视图 ================= */
+function esc(s) {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+function childPath(parent, key, isIndex) {
+    if (isIndex) return parent + '[' + key + ']';
+    return /^[A-Za-z_$][\w$]*$/.test(key) ? parent + '.' + key : parent + '[' + JSON.stringify(key) + ']';
+}
+function badge(type) { return '<span class="t-badge ' + type + '">' + type + '</span>'; }
+function leafHtml(node) {
+    switch (node.t) {
+        case 's': return badge('string') + '<span class="json-string">' + esc(JSON.stringify(node.v)) + '</span>';
+        case 'n': return badge('number') + '<span class="json-number">' + node.raw + '</span>';
+        case 'b': return badge('boolean') + '<span class="json-boolean">' + node.v + '</span>';
+        default:  return badge('null') + '<span class="json-null">null</span>';
+    }
+}
+// comma：该值后面要不要跟逗号；逗号要跟在右括号同一行，所以传进来拼接
+function buildHtml(node, path, level, comma, out) {
+    const c = comma ? '<span class="json-bracket">,</span>' : '';
+    if (node.t !== 'o' && node.t !== 'a') { out.push(leafHtml(node), c); return; }
+    const isObj = node.t === 'o';
+    const items = isObj ? sortedEntries(node) : node.v;
+    const ob = isObj ? '{' : '[', cb = isObj ? '}' : ']';
+    const typeName = isObj ? 'object' : 'array';
+    if (!items.length) { out.push(badge(typeName), '<span class="json-bracket">', ob, cb, '</span>', c); return; }
+    const collapsed = level >= opt.level;
+    out.push('<span class="node', collapsed ? ' collapsed' : '', '" data-level="', level, '">',
+        '<span class="json-toggle">', collapsed ? '⊕' : '⊖', '</span>', badge(typeName),
+        '<span class="json-bracket">', ob, '</span>',
+        '<span class="sum"> …', items.length, '项 <span class="json-bracket">', cb, '</span>', c, '</span>',
+        '<div class="ch">');
+    items.forEach((it, k) => {
+        const last = k === items.length - 1;
+        if (isObj) {
+            const p = childPath(path, it[0], false);
+            out.push('<div class="item"><span class="json-key" data-path="', esc(p), '">', esc(JSON.stringify(it[0])), '</span>: ');
+            buildHtml(it[1], p, level + 1, !last, out);
+        } else {
+            const p = childPath(path, k, true);
+            out.push('<div class="item" data-path="', esc(p), '"><span class="idx">', k, '</span>');
+            buildHtml(it, p, level + 1, !last, out);
+        }
+        out.push('</div>');
+    });
+    out.push('</div><div class="close"><span class="json-bracket">', cb, '</span>', c, '</div></span>');
+}
+
+/* ================= 界面 ================= */
+const $ = id => document.getElementById(id);
+const jsonInput = $('jsonInput'), jsonOutput = $('jsonOutput'), textOutput = $('textOutput');
+const gutter = $('gutter'), errLine = $('errLine'), msg = $('msg');
+const LINE_H = 20;
+const opt = { sort: false, level: 999 };
+let lastRoot = null;
+let textView = false;
+let currentPath = '';
+
+function indentStr() {
+    const v = $('optIndent').value;
+    return v === 'tab' ? '\t' : ' '.repeat(Number(v));
+}
+function showMsg(text, cls) { msg.textContent = text; msg.className = 'msg ' + (cls || ''); }
+function hideMsg() { msg.className = 'msg'; }
+
+function updateGutter() {
+    const v = jsonInput.value;
+    let lines = 1;
+    for (let k = 0; k < v.length; k++) if (v.charCodeAt(k) === 10) lines++;
+    if (gutter._lines !== lines) {
+        const a = new Array(lines);
+        for (let k = 0; k < lines; k++) a[k] = k + 1;
+        gutter.textContent = a.join('\n');
+        gutter._lines = lines;
+    }
+    gutter.scrollTop = jsonInput.scrollTop;
+    positionErrLine();
+}
+function positionErrLine() {
+    if (!errLine._line) { errLine.style.display = 'none'; return; }
+    errLine.style.display = 'block';
+    errLine.style.top = (10 + (errLine._line - 1) * LINE_H - jsonInput.scrollTop) + 'px';
+}
+function clearErr() { errLine._line = 0; positionErrLine(); }
+
+function lineCol(text, pos) {
+    let line = 1, last = -1;
+    for (let k = 0; k < pos && k < text.length; k++) if (text.charCodeAt(k) === 10) { line++; last = k; }
+    return { line: line, col: pos - last };
+}
+// keepCursor：双击触发时不移动光标和滚动条，避免打断用户的选词操作
+function showParseError(text, e, keepCursor) {
+    const lc = lineCol(text, e.pos);
+    const ls = text.lastIndexOf('\n', e.pos - 1) + 1;
+    let le = text.indexOf('\n', e.pos);
+    if (le < 0) le = text.length;
+    let lineText = text.slice(ls, le).replace(/\t/g, ' ');
+    let caret = e.pos - ls;
+    if (lineText.length > 100) {               // 压缩成一行的长 JSON，只截取错误附近
+        const from = Math.max(0, caret - 50);
+        lineText = (from ? '…' : '') + lineText.substr(from, 100) + (from + 100 < lineText.length ? '…' : '');
+        caret = caret - from + (from ? 1 : 0);
+    }
+    showMsg('✘ 第 ' + lc.line + ' 行，第 ' + lc.col + ' 列：' + e.msg + '\n  ' + lineText + '\n  ' + ' '.repeat(caret) + '↑', 'err');
+    errLine._line = lc.line;
+    if (!keepCursor) {
+        jsonInput.focus();
+        jsonInput.setSelectionRange(e.pos, Math.min(e.pos + 1, text.length));
+        jsonInput.scrollTop = Math.max(0, (lc.line - 8) * LINE_H);
+    }
+    updateGutter();
+    updateCursor();
+}
+
+function stats(root) {
+    let count = 0, depth = 0;
+    (function walk(nd, d) {
+        count++;
+        if (d > depth) depth = d;
+        if (nd.t === 'o') nd.e.forEach(p => walk(p[1], d + 1));
+        else if (nd.t === 'a') nd.v.forEach(x => walk(x, d + 1));
+    })(root, 1);
+    return { count, depth };
+}
+
+function render(root) {
+    lastRoot = root;
+    textOutput.value = serialize(root, indentStr(), false);
+    const out = ['<div class="root">'];
+    buildHtml(root, '$', 0, false, out);
+    out.push('</div>');
+    jsonOutput.innerHTML = out.join('');
+    const st = stats(root);
+    $('statInfo').textContent = st.count + ' 个节点，最深 ' + st.depth + ' 层';
+}
+
+function parseInput(keepCursor) {
+    const text = jsonInput.value;
+    clearErr();
+    if (!text.trim()) {
+        hideMsg();
+        jsonOutput.innerHTML = '<div class="placeholder">请在左侧输入JSON字符串...</div>';
+        lastRoot = null;
+        return null;
+    }
+    try { return parseJson(text); }
+    catch (e) {
+        if (e && typeof e.pos === 'number') { showParseError(text, e, keepCursor); return null; }
+        throw e;
+    }
+}
+
+function formatJson(keepCursor) {
+    const t0 = performance.now();
+    const root = parseInput(keepCursor === true);
+    if (!root) return;
+    render(root);
+    setTextView(false);
+    showMsg('✔ JSON 格式正确（' + Math.round(performance.now() - t0) + ' ms）', 'ok');
+}
+function compactJson() {
+    const root = parseInput();
+    if (!root) return;
+    render(root);
+    const s = serialize(root, '', false);
+    textOutput.value = s;
+    setTextView(true);
+    showMsg('✔ 已压缩，共 ' + s.length + ' 个字符，结果在右侧纯文本中', 'ok');
+}
+function showTextResult(s, note) {
+    lastRoot = null;
+    textOutput.value = s;
+    jsonOutput.innerHTML = '<div class="placeholder">结果是纯文本，请在「纯文本」视图查看</div>';
+    setTextView(true);
+    $('statInfo').textContent = '';
+    showMsg('✔ ' + note, 'ok');
+}
+function escapeJson() {
+    // 合法 JSON 先压缩再转义，否则直接转义原文
+    let src = jsonInput.value;
+    try { src = serialize(parseJson(src), '', false); } catch (e) { /* 非 JSON 按原文处理 */ }
+    clearErr();
+    showTextResult(JSON.stringify(src).slice(1, -1), '已转义，可以直接放进字符串里使用');
+}
+function unescapeJson() {
+    let s = jsonInput.value.trim();
+    clearErr();
+    if (!(s.length >= 2 && s[0] === '"' && s[s.length - 1] === '"')) s = '"' + s + '"';
+    let r;
+    try { r = JSON.parse(s); }
+    catch (e) { showMsg('✘ 去转义失败：内容不是合法的转义文本', 'err'); return; }
+    try {
+        const root = parseJson(r);
+        render(root);
+        setTextView(false);
+        showMsg('✔ 已去转义，结果是合法 JSON，已自动格式化', 'ok');
+    } catch (e) {
+        showTextResult(r, '已去转义（结果不是合法 JSON，按原文显示）');
+    }
+}
+function unicodeToCn() {
+    clearErr();
+    const r = jsonInput.value.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
+    showTextResult(r, '已把 \\uXXXX 转成中文');
+}
+function cnToUnicode() {
+    clearErr();
+    const r = jsonInput.value.replace(/[\u007f-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    showTextResult(r, '已把中文等非 ASCII 字符转成 \\uXXXX');
+}
+
+function setTextView(on) {
+    textView = on;
+    jsonOutput.style.display = on ? 'none' : 'block';
+    textOutput.style.display = on ? 'block' : 'none';
+    $('viewBtn').textContent = on ? '高亮视图' : '纯文本';
+}
+function setAll(collapse) {
+    jsonOutput.querySelectorAll('.node').forEach(nd => {
+        nd.classList.toggle('collapsed', collapse);
+        nd.firstElementChild.textContent = collapse ? '⊕' : '⊖';
+    });
+}
+function toggleNode(nd) {
+    const c = nd.classList.toggle('collapsed');
+    nd.firstElementChild.textContent = c ? '⊕' : '⊖';
+}
+
+/* 点击：折叠/展开、显示路径 */
+jsonOutput.addEventListener('click', e => {
+    const t = e.target;
+    if (t.classList.contains('json-toggle')) { toggleNode(t.parentElement); return; }
+    const sum = t.closest('.sum');
+    if (sum) { toggleNode(sum.parentElement); return; }
+    const hit = t.closest('[data-path]');
+    if (hit) { currentPath = hit.dataset.path; $('pathInfo').textContent = '路径：' + currentPath; }
+});
+
+/* 复制 */
+function copyText(s, okText) {
+    const done = () => showMsg('✔ ' + okText, 'ok');
+    if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(s).then(done).catch(() => fallbackCopy(s, done));
+    } else fallbackCopy(s, done);
+}
+function fallbackCopy(s, done) {
+    const ta = document.createElement('textarea');
+    ta.value = s;
+    ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    if (ok) done(); else showMsg('✘ 复制失败，请在「纯文本」视图中手动复制', 'err');
+}
+$('copyOutput').onclick = () => {
+    if (!textOutput.value) { showMsg('✘ 没有可复制的内容，请先格式化', 'err'); return; }
+    copyText(textOutput.value, '已复制到剪贴板');
+};
+$('copyPathBtn').onclick = () => { if (currentPath) copyText(currentPath, '已复制路径 ' + currentPath); };
+
+/* 按钮绑定 */
+$('formatBtn').onclick = formatJson;
+$('compactBtn').onclick = compactJson;
+$('escapeBtn').onclick = escapeJson;
+$('unescapeBtn').onclick = unescapeJson;
+$('u2cBtn').onclick = unicodeToCn;
+$('c2uBtn').onclick = cnToUnicode;
+$('expandAll').onclick = () => setAll(false);
+$('collapseAll').onclick = () => setAll(true);
+$('viewBtn').onclick = () => setTextView(!textView);
+// 设置面板和说明面板：同一时间只显示一个，点击其他地方自动关闭
+function togglePopup(panelId, btnId) {
+    const show = !$(panelId).classList.contains('show');
+    [['settingPanel', 'settingBtn'], ['help', 'helpBtn']].forEach(([p, b]) => {
+        $(p).classList.remove('show');
+        $(b).classList.remove('active');
+    });
+    $(panelId).classList.toggle('show', show);
+    $(btnId).classList.toggle('active', show);
+}
+$('settingBtn').onclick = () => togglePopup('settingPanel', 'settingBtn');
+$('helpBtn').onclick = () => togglePopup('help', 'helpBtn');
+document.addEventListener('click', e => {
+    if (e.target.closest('#help, #settingPanel, #helpBtn, #settingBtn')) return;
+    ['settingPanel', 'help'].forEach(p => $(p).classList.remove('show'));
+    ['settingBtn', 'helpBtn'].forEach(b => $(b).classList.remove('active'));
+});
+$('toInputBtn').onclick = () => {
+    if (!textOutput.value) return;
+    jsonInput.value = textOutput.value;
+    jsonInput.scrollTop = 0;
+    clearErr();
+    updateGutter();
+    showMsg('✔ 已把结果回填到左侧', 'ok');
+};
+$('clearInput').onclick = () => {
+    jsonInput.value = '';
+    textOutput.value = '';
+    lastRoot = null;
+    clearErr(); hideMsg(); updateGutter();
+    jsonOutput.innerHTML = '<div class="placeholder">格式化后的JSON将显示在这里...</div>';
+    $('statInfo').textContent = '';
+    setTextView(false);
+    jsonInput.focus();
+};
+$('optIndent').onchange = () => { if (lastRoot) textOutput.value = serialize(lastRoot, indentStr(), false); };
+$('optSort').onchange = () => { opt.sort = $('optSort').checked; if (lastRoot) render(lastRoot); };
+$('optLevel').onchange = () => { opt.level = Number($('optLevel').value); if (lastRoot) render(lastRoot); };
+
+/* 输入框：行号、光标、快捷键、粘贴自动格式化 */
+function updateCursor() {
+    const lc = lineCol(jsonInput.value, jsonInput.selectionStart);
+    $('cursorPos').textContent = '行 ' + lc.line + '，列 ' + lc.col;
+}
+jsonInput.addEventListener('input', () => { clearErr(); updateGutter(); });
+jsonInput.addEventListener('scroll', () => { gutter.scrollTop = jsonInput.scrollTop; positionErrLine(); });
+['keyup', 'click', 'select'].forEach(ev => jsonInput.addEventListener(ev, updateCursor));
+// 双击输入框直接格式化
+jsonInput.addEventListener('dblclick', () => formatJson(true));
+jsonInput.addEventListener('paste', () => {
+    if ($('optAutoFormat').checked) setTimeout(() => { updateGutter(); formatJson(); }, 0);
+});
+jsonInput.addEventListener('keydown', e => {
+    if (e.ctrlKey && e.key === 'Enter') { e.preventDefault(); formatJson(); }
+    else if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = jsonInput.selectionStart, t = jsonInput.selectionEnd;
+        jsonInput.value = jsonInput.value.slice(0, s) + '\t' + jsonInput.value.slice(t);
+        jsonInput.selectionStart = jsonInput.selectionEnd = s + 1;
+    }
+});
+
+/* 打开、拖入、保存文件（自动识别 UTF-8 / GBK） */
+function loadFile(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+        const buf = new Uint8Array(reader.result);
+        let text, enc = 'UTF-8';
+        try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); }
+        catch (e) { text = new TextDecoder('gbk').decode(buf); enc = 'GBK'; }
+        jsonInput.value = text;
+        jsonInput.scrollTop = 0;
+        updateGutter();
+        formatJson();
+        if (msg.classList.contains('ok')) showMsg('✔ 已载入 ' + file.name + '（' + enc + '，' + buf.length + ' 字节），JSON 格式正确', 'ok');
+    };
+    reader.readAsArrayBuffer(file);
+}
+$('openBtn').onclick = () => { $('fileInput').value = ''; $('fileInput').click(); };
+$('fileInput').onchange = () => { const f = $('fileInput').files[0]; if (f) loadFile(f); };
+const inEditor = $('inEditor');
+inEditor.addEventListener('dragover', e => { e.preventDefault(); inEditor.classList.add('dragging'); });
+inEditor.addEventListener('dragleave', () => inEditor.classList.remove('dragging'));
+inEditor.addEventListener('drop', e => {
+    e.preventDefault();
+    inEditor.classList.remove('dragging');
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
+});
+$('saveBtn').onclick = () => {
+    if (!textOutput.value) { showMsg('✘ 没有可保存的结果', 'err'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([textOutput.value], { type: 'application/json;charset=utf-8' }));
+    a.download = 'result.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+/* 视图选项：着色、显示类型、显示数组索引（只切换样式，不重新渲染） */
+function applyViewOpts() {
+    jsonOutput.classList.toggle('nocolor', !$('optColor').checked);
+    jsonOutput.classList.toggle('show-type', $('optType').checked);
+    jsonOutput.classList.toggle('show-index', $('optIndex').checked);
+}
+
+/* 布局：左右 / 上下，分隔条可拖动，双击恢复一半 */
+const mainEl = $('main'), inCard = $('inCard'), splitter = $('splitter');
+let splitRatio = 0.5;
+function applyLayout() {
+    const v = $('optLayout').value === 'v';
+    mainEl.classList.toggle('vertical', v);
+    inCard.style.flex = '0 0 calc(' + (splitRatio * 100).toFixed(2) + '% - 6px)';
+    positionErrLine();
+}
+splitter.addEventListener('mousedown', e => {
+    e.preventDefault();
+    const v = mainEl.classList.contains('vertical');
+    const rect = mainEl.getBoundingClientRect();
+    splitter.classList.add('drag');
+    document.body.classList.add('dragging-split');
+    document.body.classList.toggle('v', v);
+    const move = ev => {
+        const r = v ? (ev.clientY - rect.top) / rect.height : (ev.clientX - rect.left) / rect.width;
+        splitRatio = Math.min(0.85, Math.max(0.15, r));
+        applyLayout();
+    };
+    const up = () => {
+        splitter.classList.remove('drag');
+        document.body.classList.remove('dragging-split', 'v');
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        saveSettings();
+    };
+    document.addEventListener('mousemove', move);
+    document.addEventListener('mouseup', up);
+});
+splitter.addEventListener('dblclick', () => { splitRatio = 0.5; applyLayout(); saveSettings(); });
+
+/* 记住设置（保存在本机浏览器 localStorage，只存选项，不存 JSON 内容） */
+const SETTING_KEY = 'jsonToolSettings';
+const checkIds = ['optSort', 'optAutoFormat', 'optColor', 'optType', 'optIndex'];
+const selectIds = ['optIndent', 'optLevel', 'optLayout'];
+function saveSettings() {
+    const s = { split: splitRatio };
+    checkIds.forEach(id => { s[id] = $(id).checked; });
+    selectIds.forEach(id => { s[id] = $(id).value; });
+    try { localStorage.setItem(SETTING_KEY, JSON.stringify(s)); } catch (e) { /* 部分浏览器禁用 file:// 存储，忽略 */ }
+}
+function loadSettings() {
+    let s = null;
+    try { s = JSON.parse(localStorage.getItem(SETTING_KEY) || 'null'); } catch (e) { s = null; }
+    if (!s) return;
+    checkIds.forEach(id => { if (typeof s[id] === 'boolean') $(id).checked = s[id]; });
+    selectIds.forEach(id => { if (s[id] !== undefined) $(id).value = s[id]; });
+    if (typeof s.split === 'number') splitRatio = s.split;
+    opt.sort = $('optSort').checked;
+    opt.level = Number($('optLevel').value);
+}
+['optColor', 'optType', 'optIndex'].forEach(id => $(id).addEventListener('change', () => { applyViewOpts(); saveSettings(); }));
+$('optLayout').addEventListener('change', () => { applyLayout(); saveSettings(); });
+['optSort', 'optAutoFormat', 'optIndent', 'optLevel'].forEach(id => $(id).addEventListener('change', saveSettings));
+
+loadSettings();
+applyViewOpts();
+applyLayout();
+updateGutter();
+jsonInput.focus();
+</script>
+</body>
+</html>
